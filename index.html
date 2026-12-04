@@ -1,0 +1,1058 @@
+# 120fps 虹色ネオンカメラ差分ビジュアライザー
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>120fps 虹色ネオンカメラ差分ビジュアライザー</title>
+  <style>
+    :root {
+      --bg-color: #030408;
+      --panel-bg: rgba(12, 15, 24, 0.75);
+      --border-color: rgba(0, 240, 255, 0.25);
+      --accent-color: #00f0ff;
+      --text-main: #f0f4f8;
+      --text-sub: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body, html {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+
+    #glcanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      display: block;
+      z-index: 1;
+      cursor: pointer;
+    }
+
+    /* 初期スタート画面 */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(10, 18, 34, 0.92) 0%, rgba(3, 4, 8, 0.98) 100%);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 24px;
+      text-align: center;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+
+    #overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .title-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(255, 0, 128, 0.18), rgba(0, 240, 255, 0.18), rgba(128, 255, 0, 0.18));
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: clamp(1.5rem, 4vw, 2.2rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 12px;
+      background: linear-gradient(90deg, #ff3b8d, #ffbe0b, #00f5d4, #00bbf9, #9b5de5);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    p.desc {
+      max-width: 420px;
+      font-size: 0.92rem;
+      line-height: 1.6;
+      color: var(--text-sub);
+      margin-bottom: 26px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #ff3b8d 0%, #00bbf9 50%, #00f5d4 100%);
+      color: #030712;
+      font-weight: 700;
+      font-size: 1rem;
+      padding: 14px 32px;
+      border: none;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 8px 25px rgba(0, 187, 249, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 30px rgba(0, 245, 212, 0.5);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    #error-box {
+      display: none;
+      margin-top: 18px;
+      padding: 12px 16px;
+      border-radius: 12px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      font-size: 0.82rem;
+      max-width: 420px;
+      line-height: 1.5;
+      word-break: break-word;
+    }
+
+    /* 上部ステータスバー */
+    #hud-top {
+      position: fixed;
+      top: max(16px, env(safe-area-inset-top));
+      left: max(16px, env(safe-area-inset-left));
+      right: max(16px, env(safe-area-inset-right));
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s ease;
+    }
+
+    #hud-top.ui-hidden {
+      opacity: 0;
+      transform: translateY(-20px);
+      visibility: hidden;
+    }
+
+    .status-pill {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .fps-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ff3b8d, #00f5d4);
+      box-shadow: 0 0 8px #00f5d4;
+    }
+
+    .fps-value {
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .sub-metric {
+      color: var(--text-sub);
+      border-left: 1px solid rgba(255, 255, 255, 0.14);
+      padding-left: 10px;
+    }
+
+    .hud-actions {
+      display: flex;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .icon-btn {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.15);
+    }
+
+    /* 下部コントロールパネル */
+    #controls {
+      position: fixed;
+      bottom: max(20px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 32px);
+      max-width: 560px;
+      z-index: 10;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-color);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 20px;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: transform 0.28s ease, opacity 0.28s ease, visibility 0.28s ease;
+    }
+
+    #controls.ui-hidden {
+      transform: translate(-50%, calc(100% + 40px));
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--text-sub);
+    }
+
+    .control-header span:last-child {
+      color: var(--text-main);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      background: linear-gradient(90deg, #ff3b8d, #ffbe0b, #00f5d4, #00bbf9, #9b5de5);
+      border-radius: 3px;
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+    }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+
+    .action-btn {
+      flex: 1;
+      min-width: 120px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-main);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .action-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .action-btn.active-bg {
+      background: rgba(0, 240, 255, 0.18);
+      border-color: var(--accent-color);
+      color: #ffffff;
+    }
+
+    /* トースト通知 */
+    #toast {
+      position: fixed;
+      top: max(64px, calc(env(safe-area-inset-top) + 48px));
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(12, 18, 32, 0.92);
+      border: 1px solid var(--accent-color);
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s, transform 0.25s;
+      z-index: 30;
+      white-space: nowrap;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- WebGL 描画キャンバス（背景タッチ判定対象） -->
+  <canvas id="glcanvas"></canvas>
+
+  <!-- 初期スタートオーバーレイ -->
+  <div id="overlay">
+    <div class="title-badge">120FPS · RAINBOW NEON DIFF</div>
+    <h1>虹色ネオンカメラ差分ビジュアライザー</h1>
+    <p class="desc">
+      カメラ映像の「変化（差分）」だけを抽出し、残像なしで最大120fpsの超滑らかな虹色ネオン発光として全画面リアルタイム描画します。
+    </p>
+    <button id="start-btn" class="btn-primary">全画面でカメラを起動</button>
+    <div id="error-box"></div>
+  </div>
+
+  <!-- 上部ステータスバー -->
+  <div id="hud-top">
+    <div class="status-pill">
+      <div class="fps-dot"></div>
+      <span>描画: <span id="render-fps" class="fps-value">0</span> fps</span>
+      <span class="sub-metric">カメラ: <span id="cam-fps">0</span> fps</span>
+    </div>
+    <div class="hud-actions">
+      <button id="fullscreen-btn" class="icon-btn">全画面</button>
+      <button id="hide-ui-btn" class="icon-btn">UI非表示</button>
+    </div>
+  </div>
+
+  <!-- トーストメッセージ -->
+  <div id="toast"></div>
+
+  <!-- 下部コントロールパネル -->
+  <div id="controls">
+    <div class="control-group">
+      <div class="control-header">
+        <span>ネオン発光ゲイン</span>
+        <span id="val-gain">3.5</span>
+      </div>
+      <input type="range" id="param-gain" min="1.0" max="8.0" step="0.1" value="3.5">
+    </div>
+
+    <div class="action-row">
+      <button id="mode-diff-btn" class="action-btn">モード: フレーム間差分</button>
+      <button id="capture-bg-btn" class="action-btn" style="display:none;">基準背景を更新</button>
+      <button id="flip-cam-btn" class="action-btn">カメラ切替 / 反転</button>
+    </div>
+  </div>
+
+  <!-- 頂点シェーダー -->
+  <script id="vs" type="x-shader/x-vertex">
+    attribute vec2 a_position;
+    varying vec2 v_uv;
+    void main() {
+      v_uv = a_position * 0.5 + 0.5;
+      gl_Position = vec4(a_position, 0.0, 1.0);
+    }
+  </script>
+
+  <!-- パス1: ノイズ除去0・最大滑らかさ差分抽出シェーダー (残像なし) -->
+  <script id="fs-diff" type="x-shader/x-fragment">
+    precision mediump float;
+    varying vec2 v_uv;
+
+    uniform sampler2D u_currTex;
+    uniform sampler2D u_refTex;
+    uniform vec2 u_texelSize;
+    uniform float u_gain;
+    uniform float u_mirror;
+    uniform vec2 u_scale;
+
+    // 滑らかさを最大化するための広域ガウシアンサンプリング
+    vec3 sampleUltraSmooth(sampler2D tex, vec2 uv) {
+      vec2 d1 = u_texelSize * 1.25;
+      vec2 d2 = u_texelSize * 2.5;
+
+      vec3 c = texture2D(tex, uv).rgb * 0.20;
+      c += texture2D(tex, uv + vec2(-d1.x, 0.0)).rgb * 0.11;
+      c += texture2D(tex, uv + vec2( d1.x, 0.0)).rgb * 0.11;
+      c += texture2D(tex, uv + vec2(0.0, -d1.y)).rgb * 0.11;
+      c += texture2D(tex, uv + vec2(0.0,  d1.y)).rgb * 0.11;
+
+      c += texture2D(tex, uv + vec2(-d1.x, -d1.y)).rgb * 0.06;
+      c += texture2D(tex, uv + vec2( d1.x, -d1.y)).rgb * 0.06;
+      c += texture2D(tex, uv + vec2(-d1.x,  d1.y)).rgb * 0.06;
+      c += texture2D(tex, uv + vec2( d1.x,  d1.y)).rgb * 0.06;
+
+      c += texture2D(tex, uv + vec2(-d2.x, 0.0)).rgb * 0.03;
+      c += texture2D(tex, uv + vec2( d2.x, 0.0)).rgb * 0.03;
+      c += texture2D(tex, uv + vec2(0.0, -d2.y)).rgb * 0.03;
+      c += texture2D(tex, uv + vec2(0.0,  d2.y)).rgb * 0.03;
+      return c;
+    }
+
+    void main() {
+      vec2 uv = (v_uv - 0.5) * u_scale + 0.5;
+      uv.y = 1.0 - uv.y;
+      if (u_mirror > 0.5) {
+        uv.x = 1.0 - uv.x;
+      }
+
+      if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+      }
+
+      vec3 curr = sampleUltraSmooth(u_currTex, uv);
+      vec3 ref  = sampleUltraSmooth(u_refTex, uv);
+
+      // ノイズ除去（しきい値カット）0.0：すべての微細な変化をそのまま抽出
+      vec3 diffVec = abs(curr - ref);
+      float colorDist = length(diffVec) * 0.57735;
+      float lumaDiff = abs(dot(curr - ref, vec3(0.299, 0.587, 0.114)));
+      float rawDiff = max(colorDist, lumaDiff);
+
+      float val = clamp(rawDiff * u_gain, 0.0, 1.0);
+      gl_FragColor = vec4(val, val, val, 1.0);
+    }
+  </script>
+
+  <!-- パス2: 超滑らか虹色ネオン発光描画シェーダー（元映像ブレンドなし・虹色ネオンのみ） -->
+  <script id="fs-render" type="x-shader/x-fragment">
+    precision mediump float;
+    varying vec2 v_uv;
+
+    uniform sampler2D u_diffTex;
+    uniform vec2 u_texelSize;
+    uniform float u_time;
+
+    // 差分マップをさらに多点補間して滑らかさを極限まで引き上げる
+    float getSmoothDiff(vec2 uv) {
+      vec2 d = u_texelSize * 1.5;
+      float s = texture2D(u_diffTex, uv).r * 0.24;
+      s += texture2D(u_diffTex, uv + vec2(-d.x, 0.0)).r * 0.12;
+      s += texture2D(u_diffTex, uv + vec2( d.x, 0.0)).r * 0.12;
+      s += texture2D(u_diffTex, uv + vec2(0.0, -d.y)).r * 0.12;
+      s += texture2D(u_diffTex, uv + vec2(0.0,  d.y)).r * 0.12;
+      s += texture2D(u_diffTex, uv + vec2(-d.x, -d.y)).r * 0.07;
+      s += texture2D(u_diffTex, uv + vec2( d.x, -d.y)).r * 0.07;
+      s += texture2D(u_diffTex, uv + vec2(-d.x,  d.y)).r * 0.07;
+      s += texture2D(u_diffTex, uv + vec2( d.x,  d.y)).r * 0.07;
+      return s;
+    }
+
+    // HSVからRGBへの変換関数（鮮やかで均一な輝度の虹色を生成）
+    vec3 hsv2rgb(vec3 c) {
+      vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+      vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+      return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+    }
+
+    // 虹色ネオン専用カラーマッピング
+    vec3 rainbowNeonColor(float t, vec2 uv) {
+      float s = smoothstep(0.0, 1.0, t);
+
+      float hue = fract(uv.x * 0.65 + uv.y * 0.35 - u_time * 0.18 + s * 0.25);
+      float sat = mix(1.0, 0.25, smoothstep(0.75, 1.0, s));
+      vec3 rainbow = hsv2rgb(vec3(hue, sat, 1.0));
+
+      float intensity = smoothstep(0.0, 0.85, s) * 1.15;
+      return rainbow * clamp(intensity, 0.0, 1.0);
+    }
+
+    void main() {
+      float energy = getSmoothDiff(v_uv);
+      vec3 finalColor = rainbowNeonColor(energy, v_uv);
+      gl_FragColor = vec4(finalColor, 1.0);
+    }
+  </script>
+
+  <script>
+    (function() {
+      const canvas = document.getElementById('glcanvas');
+      const overlay = document.getElementById('overlay');
+      const startBtn = document.getElementById('start-btn');
+      const errorBox = document.getElementById('error-box');
+      const renderFpsEl = document.getElementById('render-fps');
+      const camFpsEl = document.getElementById('cam-fps');
+      const toastEl = document.getElementById('toast');
+
+      function showError(msg) {
+        errorBox.style.display = 'block';
+        errorBox.textContent = msg;
+      }
+
+      window.addEventListener('error', (e) => {
+        showError('実行エラー: ' + (e.message || '不明なエラー'));
+      });
+
+      const gl = canvas.getContext('webgl', {
+        alpha: false,
+        antialias: false,
+        desynchronized: true,
+        powerPreference: 'high-performance'
+      }) || canvas.getContext('experimental-webgl');
+
+      if (!gl) {
+        showError('お使いのブラウザではWebGLが有効になっていません。');
+        startBtn.disabled = true;
+        return;
+      }
+
+      // UI コントロール
+      const hudTop = document.getElementById('hud-top');
+      const controlsPanel = document.getElementById('controls');
+      const fullscreenBtn = document.getElementById('fullscreen-btn');
+      const hideUiBtn = document.getElementById('hide-ui-btn');
+      const paramGain = document.getElementById('param-gain');
+      const valGain = document.getElementById('val-gain');
+      const modeDiffBtn = document.getElementById('mode-diff-btn');
+      const captureBgBtn = document.getElementById('capture-bg-btn');
+      const flipCamBtn = document.getElementById('flip-cam-btn');
+
+      // アプリケーション状態
+      const state = {
+        gain: 3.5,
+        bgMode: false,
+        mirror: true,
+        facingMode: 'user',
+        cameraReady: false,
+        captureNextBg: false,
+        uiVisible: true
+      };
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+      }
+
+      // UI表示/非表示の切り替え（背景タッチまたはボタン操作）
+      function toggleAllUI(forceState) {
+        state.uiVisible = typeof forceState === 'boolean' ? forceState : !state.uiVisible;
+        if (state.uiVisible) {
+          hudTop.classList.remove('ui-hidden');
+          controlsPanel.classList.remove('ui-hidden');
+        } else {
+          hudTop.classList.add('ui-hidden');
+          controlsPanel.classList.add('ui-hidden');
+          showToast('画面タッチで設定を再表示');
+        }
+      }
+
+      // 全画面表示リクエスト
+      async function requestAppFullscreen() {
+        try {
+          const docEl = document.documentElement;
+          if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+            if (docEl.requestFullscreen) {
+              await docEl.requestFullscreen();
+            } else if (docEl.webkitRequestFullscreen) {
+              await docEl.webkitRequestFullscreen();
+            }
+          }
+        } catch (e) {
+          // ブラウザ制限や非対応時は無視してそのまま100dvhで継続
+        }
+      }
+
+      async function toggleFullscreen() {
+        try {
+          if (document.fullscreenElement || document.webkitFullscreenElement) {
+            if (document.exitFullscreen) {
+              await document.exitFullscreen();
+            } else if (document.webkitExitFullscreen) {
+              await document.webkitExitFullscreen();
+            }
+          } else {
+            await requestAppFullscreen();
+          }
+        } catch (e) {
+          showToast('この環境では全画面切替が制限されています');
+        }
+      }
+
+      function updateFullscreenBtnText() {
+        const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        fullscreenBtn.textContent = isFs ? '全画面解除' : '全画面';
+        resizeCanvas();
+      }
+      document.addEventListener('fullscreenchange', updateFullscreenBtnText);
+      document.addEventListener('webkitfullscreenchange', updateFullscreenBtnText);
+
+      // 背景キャンバスをタッチ/クリックしたときの処理（ドラッグと区別してタップのみ反応）
+      let pointerDownPos = null;
+      canvas.addEventListener('pointerdown', (e) => {
+        pointerDownPos = { x: e.clientX, y: e.clientY, time: performance.now() };
+      });
+      canvas.addEventListener('pointerup', (e) => {
+        if (!pointerDownPos || !state.cameraReady) return;
+        const dx = Math.abs(e.clientX - pointerDownPos.x);
+        const dy = Math.abs(e.clientY - pointerDownPos.y);
+        const dt = performance.now() - pointerDownPos.time;
+        pointerDownPos = null;
+        if (dx < 12 && dy < 12 && dt < 450) {
+          toggleAllUI();
+        }
+      });
+
+      function createShader(gl, type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          const err = gl.getShaderInfoLog(shader);
+          showError('シェーダーエラー: ' + err);
+          gl.deleteShader(shader);
+          return null;
+        }
+        return shader;
+      }
+
+      function createProgram(gl, vsSource, fsSource) {
+        const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
+        const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) return null;
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          const err = gl.getProgramInfoLog(prog);
+          showError('プログラムリンクエラー: ' + err);
+          return null;
+        }
+        return prog;
+      }
+
+      const vsSrc = document.getElementById('vs').textContent;
+      const diffProgram = createProgram(gl, vsSrc, document.getElementById('fs-diff').textContent);
+      const renderProgram = createProgram(gl, vsSrc, document.getElementById('fs-render').textContent);
+
+      if (!diffProgram || !renderProgram) return;
+
+      const diffLoc = {
+        pos: gl.getAttribLocation(diffProgram, 'a_position'),
+        currTex: gl.getUniformLocation(diffProgram, 'u_currTex'),
+        refTex: gl.getUniformLocation(diffProgram, 'u_refTex'),
+        texelSize: gl.getUniformLocation(diffProgram, 'u_texelSize'),
+        gain: gl.getUniformLocation(diffProgram, 'u_gain'),
+        mirror: gl.getUniformLocation(diffProgram, 'u_mirror'),
+        scale: gl.getUniformLocation(diffProgram, 'u_scale')
+      };
+
+      const renderLoc = {
+        pos: gl.getAttribLocation(renderProgram, 'a_position'),
+        diffTex: gl.getUniformLocation(renderProgram, 'u_diffTex'),
+        texelSize: gl.getUniformLocation(renderProgram, 'u_texelSize'),
+        time: gl.getUniformLocation(renderProgram, 'u_time')
+      };
+
+      const quadBuffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+        -1, -1,  1, -1, -1,  1,
+        -1,  1,  1, -1,  1,  1
+      ]), gl.STATIC_DRAW);
+
+      function createTexture(width, height) {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (width && height) {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        }
+        return tex;
+      }
+
+      function createFBO(width, height) {
+        const tex = createTexture(width, height);
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return { fbo, tex, width, height };
+      }
+
+      const currTex = createTexture();
+      const refTex  = createTexture();
+      let activeCurrTex = currTex;
+      let activeRefTex = refTex;
+
+      function swapCurrentAndRefTextures() {
+        const tmp = activeCurrTex;
+        activeCurrTex = activeRefTex;
+        activeRefTex = tmp;
+      }
+
+      let diffFBO = null;
+
+      function resizeCanvas() {
+        // 120fps描画を確実に維持するためDPR上限を1.5に最適化
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+        const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+          if (diffFBO) {
+            gl.deleteTexture(diffFBO.tex);
+            gl.deleteFramebuffer(diffFBO.fbo);
+          }
+          diffFBO = createFBO(w, h);
+        }
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // 非表示ビデオ要素
+      const video = document.createElement('video');
+      video.setAttribute('playsinline', '');
+      video.setAttribute('muted', '');
+      video.setAttribute('autoplay', '');
+      video.playsInline = true;
+      video.muted = true;
+      video.autoplay = true;
+      video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;';
+      document.body.appendChild(video);
+
+      let currentStream = null;
+      let hasNewVideoFrame = false;
+      let camFrameCount = 0;
+      let lastCamFpsTime = performance.now();
+      let videoTrackerInitialized = false;
+
+      function setupVideoFrameTracker() {
+        if (videoTrackerInitialized) return;
+        if ('requestVideoFrameCallback' in video) {
+          videoTrackerInitialized = true;
+          const onVideoFrame = () => {
+            hasNewVideoFrame = true;
+            camFrameCount++;
+            video.requestVideoFrameCallback(onVideoFrame);
+          };
+          video.requestVideoFrameCallback(onVideoFrame);
+        }
+      }
+
+      async function startCamera(enterFullscreen = false) {
+        errorBox.style.display = 'none';
+
+        if (enterFullscreen) {
+          requestAppFullscreen();
+        }
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showError('このブラウザ環境ではカメラAPI (getUserMedia) が利用できません。HTTPS環境またはカメラ権限が許可されたブラウザでお試しください。');
+          return;
+        }
+
+        try {
+          if (currentStream) {
+            currentStream.getTracks().forEach(t => t.stop());
+          }
+          state.cameraReady = false;
+
+          // 120fpsカメラ入力を優先要求し、非対応端末は段階的にフォールバック
+          const constraintAttempts = [
+            {
+              audio: false,
+              video: {
+                facingMode: state.facingMode,
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+                frameRate: { ideal: 120, min: 60 }
+              }
+            },
+            {
+              audio: false,
+              video: {
+                facingMode: state.facingMode,
+                frameRate: { ideal: 120, min: 30 }
+              }
+            },
+            {
+              audio: false,
+              video: { facingMode: state.facingMode }
+            }
+          ];
+
+          for (let i = 0; i < constraintAttempts.length; i++) {
+            try {
+              currentStream = await navigator.mediaDevices.getUserMedia(constraintAttempts[i]);
+              break;
+            } catch (err) {
+              if (i === constraintAttempts.length - 1) throw err;
+            }
+          }
+
+          // カメラトラック側にも120fps適用を試行
+          const videoTrack = currentStream.getVideoTracks()[0];
+          if (videoTrack && videoTrack.applyConstraints) {
+            videoTrack.applyConstraints({ frameRate: { ideal: 120 } }).catch(() => {});
+          }
+
+          video.srcObject = currentStream;
+
+          await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('カメラ映像の待機がタイムアウトしました')), 6000);
+            const checkReady = () => {
+              if (video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0) {
+                clearTimeout(timeout);
+                video.removeEventListener('loadeddata', checkReady);
+                resolve();
+              }
+            };
+            checkReady();
+            video.addEventListener('loadeddata', checkReady);
+          });
+
+          await video.play();
+
+          activeCurrTex = currTex;
+          activeRefTex = refTex;
+          gl.bindTexture(gl.TEXTURE_2D, activeCurrTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+          gl.bindTexture(gl.TEXTURE_2D, activeRefTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+
+          state.cameraReady = true;
+          hasNewVideoFrame = true;
+          setupVideoFrameTracker();
+          overlay.classList.add('hidden');
+          showToast('カメラ起動 · 画面タッチでUI非表示');
+        } catch (err) {
+          console.warn('Camera failed:', err);
+          let reason = 'カメラを起動できませんでした。';
+          if (err.name === 'NotAllowedError' || err.name === 'SecurityError' || err.name === 'PermissionDeniedError') {
+            reason = 'カメラの使用がブロックされています。ブラウザの設定からカメラ権限を許可してください。';
+          } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+            reason = '接続されたカメラが見つかりませんでした。';
+          } else if (err.name === 'NotReadableError' || err.name === 'TrackStartError') {
+            reason = 'カメラが他のアプリで使用中のため起動できませんでした。';
+          } else if (err.message) {
+            reason += ' (' + err.message + ')';
+          }
+          showError(reason);
+        }
+      }
+
+      function getCoverScale() {
+        if (!video.videoWidth || !video.videoHeight) return [1, 1];
+        const canvasAspect = canvas.width / canvas.height;
+        const videoAspect = video.videoWidth / video.videoHeight;
+        if (canvasAspect > videoAspect) {
+          return [1.0, videoAspect / canvasAspect];
+        } else {
+          return [canvasAspect / videoAspect, 1.0];
+        }
+      }
+
+      let renderFrameCount = 0;
+      let lastRenderFpsTime = performance.now();
+      let lastVideoTime = -1;
+
+      function renderLoop(now) {
+        requestAnimationFrame(renderLoop);
+
+        // 描画FPS計測（120Hzディスプレイでは120fpsで動作）
+        renderFrameCount++;
+        if (now - lastRenderFpsTime >= 500) {
+          const fps = Math.round((renderFrameCount * 1000) / (now - lastRenderFpsTime));
+          renderFpsEl.textContent = fps;
+          renderFrameCount = 0;
+          lastRenderFpsTime = now;
+
+          if ('requestVideoFrameCallback' in video) {
+            const cFps = Math.round((camFrameCount * 1000) / (now - lastCamFpsTime));
+            camFpsEl.textContent = cFps;
+            camFrameCount = 0;
+            lastCamFpsTime = now;
+          }
+        }
+
+        if (!state.cameraReady || video.readyState < video.HAVE_CURRENT_DATA || video.videoWidth === 0) {
+          return;
+        }
+
+        if (!('requestVideoFrameCallback' in video)) {
+          if (video.currentTime !== lastVideoTime) {
+            hasNewVideoFrame = true;
+            lastVideoTime = video.currentTime;
+            camFrameCount++;
+          }
+          if (now - lastCamFpsTime >= 500) {
+            camFpsEl.textContent = Math.round((camFrameCount * 1000) / (now - lastCamFpsTime));
+            camFrameCount = 0;
+            lastCamFpsTime = now;
+          }
+        }
+
+        if (hasNewVideoFrame) {
+          hasNewVideoFrame = false;
+
+          if (state.bgMode) {
+            if (state.captureNextBg) {
+              gl.bindTexture(gl.TEXTURE_2D, activeRefTex);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+              state.captureNextBg = false;
+              showToast('基準背景をキャプチャしました');
+            }
+          } else {
+            swapCurrentAndRefTextures();
+          }
+
+          gl.bindTexture(gl.TEXTURE_2D, activeCurrTex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+        }
+
+        const scale = getCoverScale();
+
+        // --- パス1: 超滑らか差分抽出（ノイズ除去0・残像なし） ---
+        gl.bindFramebuffer(gl.FRAMEBUFFER, diffFBO.fbo);
+        gl.viewport(0, 0, diffFBO.width, diffFBO.height);
+        gl.useProgram(diffProgram);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+        gl.enableVertexAttribArray(diffLoc.pos);
+        gl.vertexAttribPointer(diffLoc.pos, 2, gl.FLOAT, false, 0, 0);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, activeCurrTex);
+        gl.uniform1i(diffLoc.currTex, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, activeRefTex);
+        gl.uniform1i(diffLoc.refTex, 1);
+
+        gl.uniform2f(diffLoc.texelSize, 1.0 / diffFBO.width, 1.0 / diffFBO.height);
+        gl.uniform1f(diffLoc.gain, state.gain);
+        gl.uniform1f(diffLoc.mirror, state.mirror ? 1.0 : 0.0);
+        gl.uniform2f(diffLoc.scale, scale[0], scale[1]);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+
+        // --- パス2: 多点補間・虹色ネオン発光描画 ---
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.useProgram(renderProgram);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+        gl.enableVertexAttribArray(renderLoc.pos);
+        gl.vertexAttribPointer(renderLoc.pos, 2, gl.FLOAT, false, 0, 0);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, diffFBO.tex);
+        gl.uniform1i(renderLoc.diffTex, 0);
+
+        gl.uniform2f(renderLoc.texelSize, 1.0 / canvas.width, 1.0 / canvas.height);
+        gl.uniform1f(renderLoc.time, now * 0.001);
+
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+      }
+
+      // イベントリスナー
+      startBtn.addEventListener('click', () => startCamera(true));
+
+      fullscreenBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFullscreen();
+      });
+
+      hideUiBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleAllUI(false);
+      });
+
+      paramGain.addEventListener('input', (e) => {
+        state.gain = parseFloat(e.target.value);
+        valGain.textContent = state.gain.toFixed(1);
+      });
+
+      modeDiffBtn.addEventListener('click', () => {
+        state.bgMode = !state.bgMode;
+        if (state.bgMode) {
+          modeDiffBtn.textContent = 'モード: 固定背景との差分';
+          modeDiffBtn.classList.add('active-bg');
+          captureBgBtn.style.display = 'block';
+          state.captureNextBg = true;
+          hasNewVideoFrame = true;
+        } else {
+          modeDiffBtn.textContent = 'モード: フレーム間差分';
+          modeDiffBtn.classList.remove('active-bg');
+          captureBgBtn.style.display = 'none';
+          showToast('フレーム間差分モードに切り替えました');
+        }
+      });
+
+      captureBgBtn.addEventListener('click', () => {
+        state.captureNextBg = true;
+        hasNewVideoFrame = true;
+      });
+
+      flipCamBtn.addEventListener('click', () => {
+        const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+        if (isMobile) {
+          state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+          state.mirror = (state.facingMode === 'user');
+          startCamera(false);
+        } else {
+          state.mirror = !state.mirror;
+          showToast(state.mirror ? '左右反転: ON' : '左右反転: OFF');
+        }
+      });
+
+      requestAnimationFrame(renderLoop);
+    })();
+  </script>
+</body>
+</html>
+
+
